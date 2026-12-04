@@ -2,16 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { Badge, Banner, Button, Card, Chip, DemoBadge, EmptyState, Field, Ionicons, ListItem, Row, Screen, Section, Stat, T, ToggleRow, useToast } from '@/kit/ui';
 import { useTheme } from '@/kit/theme';
-import { fmtDate, fmtMoney, fmtNumber, fmtTime } from '@/kit/format';
+import { fmtMoney, fmtNumber, fmtTime } from '@/kit/format';
 import { GENEVA_PLACES } from '@/data/places';
 import { CATEGORIES, estimate, type CategoryId } from '@/lib/pricing';
 import { parseIsoDate } from '@/lib/rules';
-import { advanceRide, ALL_DOCS, DRIVER_DOCS, newRide, onlineBlockers, placeRide, shareRate, STATUS_LABEL, store, VEHICLE_DOCS, type DocStatus, type Stop } from '@/state';
+import { advanceRide, ALL_DOCS, DRIVER_DOCS, newRide, onlineBlockers, placeRide, shareRate, STATUS_LABEL, store, VEHICLE_DOCS, type Stop } from '@/state';
 import { backendReady } from '@/config';
 import { RouteMap } from '@/components/RouteMap';
-
-const DOC_LABEL: Record<DocStatus, string> = { missing: 'Manquant', uploaded_placeholder: 'Ajouté — en attente de validation', validated_demo: 'Validé (démo admin)' };
-const REASON: Record<string, string> = { missing: 'manquant', pending: 'en attente de validation', expired: 'expiré' };
+import { useFeedback } from '@/kit/motion';
 
 function openNav(to: Stop) {
   Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${to.lat},${to.lon}&travelmode=driving`).catch(() => {});
@@ -20,6 +18,7 @@ function openNav(to: Stop) {
 export default function Driver() {
   const t = useTheme();
   const toast = useToast();
+  const { celebrate } = useFeedback();
   const s = store.use();
   const d = s.driver;
   const name = s.profile.name || 'Chauffeur Onyx';
@@ -33,7 +32,7 @@ export default function Driver() {
   useEffect(() => {
     if (!d.online || blockers.length === 0) return;
     store.set((x) => (x.driver.online ? { ...x, driver: { ...x.driver, online: false } } : x));
-    toast('Mise hors ligne : un document obligatoire est manquant, non validé ou expiré.', 'error');
+    toast('Mise hors ligne. Le détail d’autorisation est dans Admin.', 'error');
   }, [d.online, blockers, toast]);
 
   const testRequest = () => {
@@ -67,16 +66,9 @@ export default function Driver() {
   const renderDocs = (docs: typeof ALL_DOCS) =>
     docs.map((doc) => {
       const st = d.docs[doc.id] ?? 'missing';
-      const exp = d.docExpiry?.[doc.id];
-      const expLabel = exp ? ` · échéance ${fmtDate(exp + 'T12:00:00')}` : '';
       return (
         <View key={doc.id} style={{ gap: 6 }}>
-          <ListItem
-            icon={st === 'missing' ? 'document-outline' : 'document-text'}
-            iconColor={st === 'missing' ? t.warning : st === 'validated_demo' ? t.success : t.info}
-            title={doc.label}
-            sub={`${DOC_LABEL[st]}${expLabel}${doc.required ? '' : ' · facultatif'}`}
-          />
+          <ListItem icon="document-text" iconColor={t.textMuted} title={doc.label} sub={doc.required ? 'Pièce sur cet appareil' : 'Pièce facultative, sur cet appareil'} />
           {st === 'missing' ? (
             <Row>
               <View style={{ flex: 1 }}>
@@ -105,17 +97,15 @@ export default function Driver() {
           onChange={(v) => {
             const blocks = onlineBlockers();
             if (v && blocks.length) {
-              toast('Mise en ligne bloquée : ' + blocks.map((b) => `${b.label} (${REASON[b.reason] ?? b.reason})`).join(', '), 'error');
+              toast('Mise en ligne refusée. Le détail d’autorisation est dans Admin.', 'error');
               return;
             }
             store.set((x) => ({ ...x, driver: { ...x.driver, online: v, sessionStart: v ? Date.now() : x.driver.sessionStart, sessionEarnings: v ? 0 : x.driver.sessionEarnings } }));
           }}
         />
-        {blockers.length ? (
-          <Banner kind="warning" title="Mise en ligne bloquée" text={blockers.map((b) => `${b.label} — ${REASON[b.reason] ?? b.reason}`).join(' · ')} />
-        ) : (
-          <Banner kind="success" text="Documents obligatoires validés et non expirés. La validation reste une démo locale tant que le stockage n’est pas configuré." />
-        )}
+        <T v="small" muted>
+          Le statut d’autorisation (documents, carte professionnelle) se lit dans Admin, pas ici.
+        </T>
       </Card>
 
       <Row wrap>
@@ -159,7 +149,7 @@ export default function Driver() {
                   kind="success"
                   onPress={() => {
                     advanceRide(current.id, name);
-                    toast('Course terminée', 'success');
+                    celebrate({ title: 'Course terminée', subtitle: 'Merci pour ce trajet tout en douceur.', icon: 'checkmark-done', tone: 'gold' });
                   }}
                 />
               </>
@@ -169,7 +159,7 @@ export default function Driver() {
       ) : (
         <Section title="Demandes" action={<Button small kind="ghost" title="Créer une demande test" icon="add" onPress={testRequest} />}>
           {!d.online ? (
-            <EmptyState icon="moon" title="Vous êtes hors ligne" text="Passez en ligne pour voir les demandes. La mise en ligne exige des documents validés." />
+            <EmptyState icon="moon" title="Vous êtes hors ligne" text="Passez en ligne pour voir les demandes. Si ce n’est pas possible, le détail est dans Admin." />
           ) : queue.length === 0 ? (
             <EmptyState icon="hourglass" title="Aucune demande" text="Désactivez « Course simulée » côté client puis commandez, ou créez une demande test." />
           ) : (
@@ -207,7 +197,7 @@ export default function Driver() {
       <Section title="Documents chauffeur">
         <Card>
           <T v="small" muted>
-            La mise en ligne est bloquée sans carte VTC, permis B121, pièce d’identité et contrat validés et non expirés. Le libellé B121 est à valider. Rappel à 30 jours, blocage à l’échéance.
+            Vous pouvez noter qu’une pièce est ajoutée. Le statut validé, expiré ou manquant s’affiche seulement dans Admin.
           </T>
           {!backendReady ? (
             <T v="small" muted>
@@ -215,7 +205,6 @@ export default function Driver() {
             </T>
           ) : null}
           {renderDocs(DRIVER_DOCS)}
-          <Field label="N° de carte VTC (facultatif)" value={d.vtcCardNumber} onChangeText={(v) => store.set((x) => ({ ...x, driver: { ...x.driver, vtcCardNumber: v } }))} placeholder="Non renseigné" autoCapitalize="characters" />
         </Card>
       </Section>
       <Section title="Véhicule">

@@ -2,15 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Badge, Banner, Button, Card, Chip, DemoBadge, Divider, EmptyState, Ionicons, OfflineBadge, Progress, Row, Screen, T, ToggleRow, useToast } from '@/kit/ui';
+import { PickupCard } from '@/components/PickupCard';
+import { useReducedTransparency } from '@/kit/access';
 import { alpha, useTheme } from '@/kit/theme';
 import { useOnline } from '@/kit/net';
 import { fmtDateTime, fmtMoney, fmtNumber, fmtTime } from '@/kit/format';
 import { RouteMap } from '@/components/RouteMap';
 import { PlacePicker } from '@/components/PlacePicker';
-import { CATEGORIES, estimate, type CategoryId } from '@/lib/pricing';
+import { arrivalRefForBooking, cleanClock, cleanDelayMin, meetFor } from '@/lib/meet';
+import { CATEGORIES, announcedMaximum, estimate, fareBreakdown, type CategoryId } from '@/lib/pricing';
 import { CITIES } from '@/data/places';
-import { cityOpen, ENV } from '@/config';
+import { cityOpen } from '@/config';
 import { activeRide, maximumOf, newRide, PAYMENT_LABEL, placeRide, STATUS_LABEL, store, updateRide, type Ride, type Stop } from '@/state';
+import { useFeedback } from '@/kit/motion';
 
 const STEPS: Ride['status'][] = ['requested', 'accepted', 'arriving', 'in_progress', 'completed'];
 
@@ -31,6 +35,7 @@ function ActiveRide({ ride }: { ride: Ride }) {
         <Banner kind="info" title="En attente d’un chauffeur" text="Mode démo sur un seul appareil : ouvrez l’onglet Chauffeur, passez en ligne et acceptez la demande." />
       ) : null}
       <RouteMap pickup={ride.pickup} dropoff={ride.dropoff} pickupName={ride.pickup.label} dropoffName={ride.dropoff.label} car={car} label={`${ride.pickup.label} → ${ride.dropoff.label}`} />
+      <PickupCard stop={ride.pickup} value={ride.arrivalRef ?? ''} storedScheduled={ride.scheduledArrival} storedDelay={ride.delayMin} />
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <T v="h2">{STATUS_LABEL[ride.status]}</T>
@@ -89,7 +94,7 @@ function ActiveRide({ ride }: { ride: Ride }) {
             icon="close-circle"
             onPress={() => {
               updateRide(ride.id, { status: 'cancelled' }, 'Annulée par le client');
-              toast(`Course annulée. Frais non calculés (${ENV.freeCancelHours} — à valider).`, 'info');
+              toast('Course annulée. Aucun frais n’est calculé dans cette version.', 'info');
             }}
           />
         ) : null}
@@ -101,8 +106,9 @@ function ActiveRide({ ride }: { ride: Ride }) {
 
 export default function Book() {
   const t = useTheme();
+  const solid = useReducedTransparency();
   const router = useRouter();
-  const toast = useToast();
+  const { celebrate } = useFeedback();
   const online = useOnline();
   const s = store.use();
   const ride = activeRide(s);
@@ -110,6 +116,9 @@ export default function Book() {
   const [pickup, setPickup] = useState<Stop | null>(null);
   const [dropoff, setDropoff] = useState<Stop | null>(null);
   const [cat, setCat] = useState<CategoryId>('business');
+  const [arrivalDraft, setArrivalDraft] = useState('');
+  const [clockDraft, setClockDraft] = useState('');
+  const [delayDraft, setDelayDraft] = useState('');
   const [picker, setPicker] = useState<'pickup' | 'dropoff' | null>(null);
   const [city, setCity] = useState<'geneve' | 'paris' | 'casablanca'>('geneve');
   const enabledCities = CITIES.filter((c) => cityOpen(c.id, s.cities[c.id]));
@@ -120,9 +129,25 @@ export default function Book() {
 
   const book = () => {
     if (!pickup || !dropoff || !chosen) return;
-    const r = newRide({ pickup, dropoff, category: cat, km: chosen.e.km, minutes: chosen.e.min, price: chosen.e.price, currency: 'CHF', simulated: s.autoSim, demo: false, payment: s.payment });
+    const arrivalRef = arrivalRefForBooking(pickup, arrivalDraft);
+    const flight = meetFor(pickup)?.kind === 'flight';
+    const r = newRide({
+      pickup,
+      dropoff,
+      arrivalRef,
+      scheduledArrival: flight ? cleanClock(clockDraft) : undefined,
+      delayMin: flight ? cleanDelayMin(delayDraft) : undefined,
+      category: cat,
+      km: chosen.e.km,
+      minutes: chosen.e.min,
+      price: announcedMaximum(chosen.e),
+      currency: 'CHF',
+      simulated: s.autoSim,
+      demo: false,
+      payment: s.payment,
+    });
     placeRide(r);
-    toast('Demande envoyée — prix maximum horodaté', 'success');
+    celebrate({ title: 'Demande envoyée', subtitle: 'Prix maximum horodaté — nous cherchons votre chauffeur.', icon: 'car-sport', tone: 'gold' });
   };
 
   return (
@@ -152,7 +177,7 @@ export default function Book() {
             </Row>
           ) : null}
           {city !== 'geneve' ? (
-            <EmptyState icon="construct" title={`${CITIES.find((c) => c.id === city)?.name} — non ouvert`} text="Cadre légal à étudier. Ce city pack n’est pas une ville ouverte : la réservation reste indisponible." />
+            <EmptyState icon="construct" title={`${CITIES.find((c) => c.id === city)?.name} — non ouvert`} text="Cette ville n’est pas ouverte dans cette version. La réservation reste indisponible." />
           ) : (
             <>
               <Card>
@@ -181,9 +206,13 @@ export default function Book() {
 
               <RouteMap pickup={pickup} dropoff={dropoff} pickupName={pickup?.label} dropoffName={dropoff?.label} />
 
+              {pickup ? (
+                <PickupCard stop={pickup} value={arrivalDraft} onChange={setArrivalDraft} scheduled={clockDraft} delay={delayDraft} onChangeScheduled={setClockDraft} onChangeDelay={setDelayDraft} />
+              ) : null}
+
               {same ? <Banner kind="warning" text="Le départ et la destination sont identiques." /> : null}
 
-              {est && !same ? (
+              {est && chosen && !same ? (
                 <>
                   <Row style={{ justifyContent: 'space-between' }}>
                     <T v="h3">Catégorie</T>
@@ -198,7 +227,7 @@ export default function Book() {
                         accessibilityState={{ selected: sel }}
                         accessibilityLabel={`${c.name}, ${fmtMoney(e.price, 'CHF')}`}
                         onPress={() => setCat(c.id)}
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: t.radius, borderWidth: 1.5, borderColor: sel ? t.primary : t.border, backgroundColor: sel ? alpha(t.primary, 0.08) : t.surface }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, minHeight: 44, borderRadius: t.radius, borderWidth: 1, borderColor: sel ? t.primary : t.border, borderTopColor: sel ? t.primary : t.highlight, backgroundColor: sel ? alpha(t.primary, 0.1) : solid ? t.surface : t.glassStrong }}
                       >
                         <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}>
                           <Ionicons name={c.icon} size={28} color={sel ? t.primary : t.textMuted} />
@@ -233,10 +262,24 @@ export default function Book() {
                     </Row>
                   </Card>
                   <ToggleRow label="Course simulée" sub="Simulation : un chauffeur fictif accepte et le trajet est animé. Désactivé : la demande attend l’onglet Chauffeur." value={s.autoSim} onChange={(v) => store.set((x) => ({ ...x, autoSim: v }))} />
-                  <Button title={`Commander ${chosen?.c.name ?? ''} · max. ${chosen ? fmtMoney(chosen.e.price, 'CHF', 0) : ''}`} icon="checkmark-circle" onPress={book} full />
-                  <T v="small" muted center>
-                    Prix maximum de simulation (distance × 1,3). Il est horodaté à la confirmation et ne sera pas augmenté sans votre accord. Tarifs réels : {ENV.tariffTable} — à valider.
-                  </T>
+                  <Card>
+                    <T v="caption" muted>
+                      Prix maximum annoncé
+                    </T>
+                    {fareBreakdown(chosen.c, chosen.e.km, chosen.e.min, announcedMaximum(chosen.e)).lines.map((line) => (
+                      <Row key={line.label} style={{ justifyContent: 'space-between' }}>
+                        <T muted>{line.label}</T>
+                        <T tabular>{fmtMoney(line.amount, 'CHF')}</T>
+                      </Row>
+                    ))}
+                    <T v="display" tabular color={t.primary}>
+                      {fmtMoney(announcedMaximum(chosen.e), 'CHF')}
+                    </T>
+                    <T v="small">
+                      Plafond {chosen.c.name} pour cette simulation. Même détail que le reçu. Il est horodaté à la confirmation et ne sera pas augmenté.
+                    </T>
+                  </Card>
+                  <Button title={`Confirmer · ${chosen.c.name} · ${fmtMoney(announcedMaximum(chosen.e), 'CHF')}`} icon="checkmark-circle" onPress={book} full />
                 </>
               ) : !pickup || !dropoff ? (
                 <EmptyState icon="navigate-circle" title="Choisissez départ et destination" text="Aéroport, gare, hôtels, organisations internationales : sélectionnez un lieu ou utilisez votre position." />

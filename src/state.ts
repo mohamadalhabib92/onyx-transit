@@ -18,6 +18,10 @@ export type Ride = {
   dropoff: Stop;
   /** Vol ou train, seulement si le départ est GVA ou Cornavin. Absent sur les anciennes courses. */
   arrivalRef?: string;
+  /** Heure d’arrivée saisie (HH:MM), vol seulement. Absente si non saisie. */
+  scheduledArrival?: string;
+  /** Retard saisi en minutes. Absent si non saisi : ce n’est pas un zéro. */
+  delayMin?: number;
   category: CategoryId;
   km: number;
   minutes: number;
@@ -173,6 +177,8 @@ export function preservationIssues(saved: unknown): string[] {
         if ('priceMaximum' in ride && ride.priceMaximum != null && typeof ride.priceMaximum !== 'number') issues.push(`course ${label} : prix maximum de forme inattendue`);
         if ('quotedAt' in ride && ride.quotedAt != null && typeof ride.quotedAt !== 'number') issues.push(`course ${label} : horodatage de forme inattendue`);
         if ('arrivalRef' in ride && ride.arrivalRef != null && typeof ride.arrivalRef !== 'string') issues.push(`course ${label} : référence de prise en charge de forme inattendue`);
+        if ('scheduledArrival' in ride && ride.scheduledArrival != null && typeof ride.scheduledArrival !== 'string') issues.push(`course ${label} : heure saisie de forme inattendue`);
+        if ('delayMin' in ride && ride.delayMin != null && typeof ride.delayMin !== 'number') issues.push(`course ${label} : retard saisi de forme inattendue`);
       });
     }
   }

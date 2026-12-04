@@ -23,7 +23,9 @@ test('les écrans client ne portent plus les formules juridiques inachevées ni 
   assert.equal(privacy.includes('LOCAL_COORDINATE_RETENTION'), true);
   assert.equal(privacy.includes('autorisation de transport'), true);
   assert.equal(read('src/app/(tabs)/index.tsx').includes('Prix maximum annoncé'), true);
-  assert.equal(read('src/app/(tabs)/driver.tsx').includes('N° de carte VTC'), true);
+  assert.equal(read('src/app/(tabs)/driver.tsx').includes('N° de carte VTC'), false);
+  assert.equal(read('src/app/(tabs)/driver.tsx').includes('Validé (démo admin)'), false);
+  assert.equal(read('src/app/(tabs)/admin.tsx').includes('N° de carte VTC'), true);
   assert.equal(read('src/app/(tabs)/admin.tsx').includes('carte_vtc'), true);
   assert.equal(read('src/app/ride/[id].tsx').includes('driverVtcCard'), false);
 });

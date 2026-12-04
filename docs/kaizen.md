@@ -35,3 +35,35 @@ Après : le numéro de carte sort du reçu et du détail client. Le reçu n’im
 Fichiers : `src/app/ride/[id].tsx`, `src/app/welcome.tsx`, `src/app/privacy.tsx`, `src/app/support.tsx`, `src/app/(tabs)/index.tsx`, `src/app/(tabs)/admin.tsx`.
 
 Tests : `scripts/kaizen-copy.test.ts`, `scripts/location-retention.test.ts` (phrase de coordonnées inchangée dans son rôle).
+
+## 2026-12-04
+
+### 1. Heure de prise en charge à l’aéroport, seulement si elle est saisie
+
+Avant : GVA gardait un numéro de vol, sans heure. Aucune source de retard n’existe dans l’app.
+
+Après : deux champs manuels, « Heure d’arrivée prévue » (HH:MM) et « Retard (minutes) ». La prise en charge affichée est l’heure saisie plus les minutes saisies. Un champ vide n’est pas remplacé par zéro ni par un horaire. Le texte dit qu’aucune API de vols n’est branchée. Cornavin garde le numéro de train, sans ces champs. `scheduledArrival` et `delayMin` sont absents des anciennes courses.
+
+Fichiers : `src/lib/meet.ts`, `src/components/PickupCard.tsx`, `src/state.ts`, `src/app/(tabs)/index.tsx`, `src/app/ride/[id].tsx`, `src/app/(tabs)/admin.tsx`.
+
+Tests : `scripts/meet.test.ts` (14:30 + 40 min = 15:10 ; vide = non calculé), `scripts/preserve-state.test.ts`.
+
+### 2. Détail du prix identique au reçu
+
+Avant : l’écran du reçu montrait prise en charge, distance, temps et le minimum de la catégorie. Le fichier texte ne montrait pas le minimum, et la somme des lignes ne valait pas toujours le plafond (arrondi au demi-franc).
+
+Après : `fareBreakdown` produit les lignes. Leur somme égale le prix maximum déjà calculé. L’écart, s’il existe, est une ligne « Complément pour atteindre le plafond » ou « Ajustement d’arrondi ». La carte avant confirmation, l’écran du reçu et le fichier `.txt` utilisent ces mêmes libellés et les mêmes montants (`fmtMoney`).
+
+Fichiers : `src/lib/pricing.ts`, `src/app/(tabs)/index.tsx`, `src/app/ride/[id].tsx`.
+
+Tests : `scripts/meet.test.ts`.
+
+### 3. Statut d’autorisation chauffeur seulement dans Admin
+
+Avant : l’onglet Chauffeur affichait « validé », « manquant », le numéro de carte VTC et la liste des blocages.
+
+Après : cet onglet permet encore d’ajouter une pièce et de passer en ligne, mais il ne montre plus le verdict ni le numéro. Le refus de mise en ligne renvoie vers Admin. Admin garde la liste des blocages, les échéances, le bouton Valider et le champ « N° de carte VTC ». Les données déjà enregistrées restent.
+
+Fichiers : `src/app/(tabs)/driver.tsx`, `src/app/(tabs)/admin.tsx`.
+
+Tests : `scripts/kaizen-copy.test.ts`.

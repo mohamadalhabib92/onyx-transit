@@ -285,10 +285,14 @@ test('une référence de prise en charge textuelle reste, une forme inattendue b
         paymentStatus: 'pending',
         events: [],
         arrivalRef: 'LX 1234',
+        scheduledArrival: '14:30',
+        delayMin: 20,
       },
     ],
   } as unknown as AppState);
   assert.equal(kept.rides[0]?.arrivalRef, 'LX 1234');
+  assert.equal(kept.rides[0]?.scheduledArrival, '14:30');
+  assert.equal(kept.rides[0]?.delayMin, 20);
   assert.equal(kept.rides[0]?.priceMaximum, 40);
   assert.equal(kept.rides[0]?.pickup.label, 'Aéroport de Genève (GVA)');
 
@@ -296,4 +300,7 @@ test('une référence de prise en charge textuelle reste, une forme inattendue b
     rides: [{ id: 'ride_gva', arrivalRef: 1234, pickup: { label: 'A' }, dropoff: { label: 'B' } }],
   });
   assert.ok(issues.some((issue) => issue.includes('référence de prise en charge')));
+  const badTime = preservationIssues({ rides: [{ id: 'ride_gva', scheduledArrival: 1430, delayMin: '20' }] });
+  assert.ok(badTime.some((issue) => issue.includes('heure saisie')));
+  assert.ok(badTime.some((issue) => issue.includes('retard saisi')));
 });

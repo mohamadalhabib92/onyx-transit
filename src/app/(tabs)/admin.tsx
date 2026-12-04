@@ -63,8 +63,8 @@ export default function Admin() {
               exportText(
                 'onyx-courses.csv',
                 toCSV([
-                  ['id', 'date', 'depart', 'destination', 'categorie', 'km', 'minutes', 'prix_chf', 'prix_maximum', 'prix_facture', 'devis_horodate', 'statut', 'simulee', 'test', 'note', 'ref_prise_en_charge', 'carte_vtc'],
-                  ...s.rides.map((r) => [r.id, fmtDateTime(r.createdAt), r.pickup.label, r.dropoff.label, r.category, r.km, r.minutes, r.price, r.priceMaximum ?? r.price, r.priceCharged ?? '', r.quotedAt ? fmtDateTime(r.quotedAt) : '', STATUS_LABEL[r.status], r.simulated ? 'oui' : 'non', r.demo ? 'oui' : 'non', r.rating ?? '', r.arrivalRef ?? '', r.driverVtcCard ?? '']),
+                  ['id', 'date', 'depart', 'destination', 'categorie', 'km', 'minutes', 'prix_chf', 'prix_maximum', 'prix_facture', 'devis_horodate', 'statut', 'simulee', 'test', 'note', 'ref_prise_en_charge', 'heure_saisie', 'retard_min', 'carte_vtc'],
+                  ...s.rides.map((r) => [r.id, fmtDateTime(r.createdAt), r.pickup.label, r.dropoff.label, r.category, r.km, r.minutes, r.price, r.priceMaximum ?? r.price, r.priceCharged ?? '', r.quotedAt ? fmtDateTime(r.quotedAt) : '', STATUS_LABEL[r.status], r.simulated ? 'oui' : 'non', r.demo ? 'oui' : 'non', r.rating ?? '', r.arrivalRef ?? '', r.scheduledArrival ?? '', r.delayMin ?? '', r.driverVtcCard ?? '']),
                 ]),
                 'text/csv'
               )
@@ -120,12 +120,13 @@ export default function Admin() {
         <Card>
           <T v="h3">{s.profile.name || 'Chauffeur local'}</T>
           <T v="small" muted>
-            {s.driver.online ? 'En ligne' : 'Hors ligne'} · documents de l’espace chauffeur de cet appareil. Carte professionnelle : {s.driver.vtcCardNumber.trim() || 'non renseignée'}. Visible ici, pas sur le reçu client.
+            {s.driver.online ? 'En ligne' : 'Hors ligne'} · statut d’autorisation de cet appareil, visible seulement ici.
           </T>
           <T v="small" muted>
             {docReport(s).blockers.length ? `Blocage mise en ligne : ${docReport(s).blockers.map((b) => b.label).join(', ')}` : 'Aucun document obligatoire en blocage.'}
             {docReport(s).warnings.length ? ` Rappels 30 j : ${docReport(s).warnings.map((b) => b.label).join(', ')}.` : ''}
           </T>
+          <Field label="N° de carte VTC" value={s.driver.vtcCardNumber} onChangeText={(v) => store.set((x) => ({ ...x, driver: { ...x.driver, vtcCardNumber: v } }))} placeholder="Non renseigné" autoCapitalize="characters" />
           {ALL_DOCS.map((d) => {
             const st = s.driver.docs[d.id] ?? 'missing';
             const exp = s.driver.docExpiry?.[d.id];

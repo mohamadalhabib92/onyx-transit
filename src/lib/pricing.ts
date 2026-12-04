@@ -1,3 +1,5 @@
+import { fmtMoney, fmtNumber } from '@/kit/format';
+
 /** Estimation de prix 100 % locale (aucune API payante). Tarifs indicatifs de démonstration. */
 export type CategoryId = 'business' | 'first' | 'van';
 export type Category = { id: CategoryId; name: string; desc: string; seats: number; bags: number; base: number; perKm: number; perMin: number; min: number; icon: 'car-sport' | 'diamond' | 'bus' };
@@ -32,4 +34,34 @@ export function estimate(a: LatLon, b: LatLon, cat: Category) {
 /** Plafond annoncé au client : le prix déjà calculé, pas la borne haute indicative. */
 export function announcedMaximum(quote: { price: number }): number {
   return quote.price;
+}
+
+export type FareLine = { label: string; amount: number };
+
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Lignes du prix annoncé. La somme égale `total` (le plafond déjà calculé).
+ * L’écart éventuel est le minimum ou l’arrondi au demi-franc, pas un nouveau tarif.
+ */
+export function fareBreakdown(cat: Category, km: number, minutes: number, total: number): { lines: FareLine[]; total: number } {
+  const lines: FareLine[] = [
+    { label: 'Prise en charge', amount: roundMoney(cat.base) },
+    { label: `Distance (${fmtNumber(km, 1)} km)`, amount: roundMoney(km * cat.perKm) },
+    { label: `Temps (${minutes} min)`, amount: roundMoney(minutes * cat.perMin) },
+  ];
+  const sum = roundMoney(lines.reduce((acc, line) => acc + line.amount, 0));
+  const gap = roundMoney(total - sum);
+  if (gap !== 0) {
+    lines.push({ label: gap > 0 ? 'Complément pour atteindre le plafond' : 'Ajustement d’arrondi', amount: gap });
+  }
+  return { lines, total: roundMoney(total) };
+}
+
+/** Texte du détail, identique à l’écran et au fichier reçu. */
+export function fareBlockText(cat: Category, km: number, minutes: number, total: number, currency: string): string[] {
+  const fare = fareBreakdown(cat, km, minutes, total);
+  return [...fare.lines.map((line) => `${line.label} : ${fmtMoney(line.amount, currency)}`), `Prix maximum annoncé : ${fmtMoney(fare.total, currency)}`];
 }

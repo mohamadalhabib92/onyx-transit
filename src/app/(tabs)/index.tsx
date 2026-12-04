@@ -9,8 +9,8 @@ import { useOnline } from '@/kit/net';
 import { fmtDateTime, fmtMoney, fmtNumber, fmtTime } from '@/kit/format';
 import { RouteMap } from '@/components/RouteMap';
 import { PlacePicker } from '@/components/PlacePicker';
-import { arrivalRefForBooking } from '@/lib/meet';
-import { CATEGORIES, announcedMaximum, estimate, type CategoryId } from '@/lib/pricing';
+import { arrivalRefForBooking, cleanClock, cleanDelayMin, meetFor } from '@/lib/meet';
+import { CATEGORIES, announcedMaximum, estimate, fareBreakdown, type CategoryId } from '@/lib/pricing';
 import { CITIES } from '@/data/places';
 import { cityOpen } from '@/config';
 import { activeRide, maximumOf, newRide, PAYMENT_LABEL, placeRide, STATUS_LABEL, store, updateRide, type Ride, type Stop } from '@/state';
@@ -35,7 +35,7 @@ function ActiveRide({ ride }: { ride: Ride }) {
         <Banner kind="info" title="En attente d’un chauffeur" text="Mode démo sur un seul appareil : ouvrez l’onglet Chauffeur, passez en ligne et acceptez la demande." />
       ) : null}
       <RouteMap pickup={ride.pickup} dropoff={ride.dropoff} pickupName={ride.pickup.label} dropoffName={ride.dropoff.label} car={car} label={`${ride.pickup.label} → ${ride.dropoff.label}`} />
-      <PickupCard stop={ride.pickup} value={ride.arrivalRef ?? ''} />
+      <PickupCard stop={ride.pickup} value={ride.arrivalRef ?? ''} storedScheduled={ride.scheduledArrival} storedDelay={ride.delayMin} />
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <T v="h2">{STATUS_LABEL[ride.status]}</T>
@@ -117,6 +117,8 @@ export default function Book() {
   const [dropoff, setDropoff] = useState<Stop | null>(null);
   const [cat, setCat] = useState<CategoryId>('business');
   const [arrivalDraft, setArrivalDraft] = useState('');
+  const [clockDraft, setClockDraft] = useState('');
+  const [delayDraft, setDelayDraft] = useState('');
   const [picker, setPicker] = useState<'pickup' | 'dropoff' | null>(null);
   const [city, setCity] = useState<'geneve' | 'paris' | 'casablanca'>('geneve');
   const enabledCities = CITIES.filter((c) => cityOpen(c.id, s.cities[c.id]));
@@ -128,7 +130,22 @@ export default function Book() {
   const book = () => {
     if (!pickup || !dropoff || !chosen) return;
     const arrivalRef = arrivalRefForBooking(pickup, arrivalDraft);
-    const r = newRide({ pickup, dropoff, arrivalRef, category: cat, km: chosen.e.km, minutes: chosen.e.min, price: announcedMaximum(chosen.e), currency: 'CHF', simulated: s.autoSim, demo: false, payment: s.payment });
+    const flight = meetFor(pickup)?.kind === 'flight';
+    const r = newRide({
+      pickup,
+      dropoff,
+      arrivalRef,
+      scheduledArrival: flight ? cleanClock(clockDraft) : undefined,
+      delayMin: flight ? cleanDelayMin(delayDraft) : undefined,
+      category: cat,
+      km: chosen.e.km,
+      minutes: chosen.e.min,
+      price: announcedMaximum(chosen.e),
+      currency: 'CHF',
+      simulated: s.autoSim,
+      demo: false,
+      payment: s.payment,
+    });
     placeRide(r);
     celebrate({ title: 'Demande envoyée', subtitle: 'Prix maximum horodaté — nous cherchons votre chauffeur.', icon: 'car-sport', tone: 'gold' });
   };
@@ -189,7 +206,9 @@ export default function Book() {
 
               <RouteMap pickup={pickup} dropoff={dropoff} pickupName={pickup?.label} dropoffName={dropoff?.label} />
 
-              {pickup ? <PickupCard stop={pickup} value={arrivalDraft} onChange={setArrivalDraft} /> : null}
+              {pickup ? (
+                <PickupCard stop={pickup} value={arrivalDraft} onChange={setArrivalDraft} scheduled={clockDraft} delay={delayDraft} onChangeScheduled={setClockDraft} onChangeDelay={setDelayDraft} />
+              ) : null}
 
               {same ? <Banner kind="warning" text="Le départ et la destination sont identiques." /> : null}
 
@@ -247,17 +266,20 @@ export default function Book() {
                     <T v="caption" muted>
                       Prix maximum annoncé
                     </T>
+                    {fareBreakdown(chosen.c, chosen.e.km, chosen.e.min, announcedMaximum(chosen.e)).lines.map((line) => (
+                      <Row key={line.label} style={{ justifyContent: 'space-between' }}>
+                        <T muted>{line.label}</T>
+                        <T tabular>{fmtMoney(line.amount, 'CHF')}</T>
+                      </Row>
+                    ))}
                     <T v="display" tabular color={t.primary}>
-                      {fmtMoney(announcedMaximum(chosen.e), 'CHF', 0)}
+                      {fmtMoney(announcedMaximum(chosen.e), 'CHF')}
                     </T>
                     <T v="small">
-                      Plafond {chosen.c.name} pour cette simulation. Il est horodaté au moment de la confirmation et ne sera pas augmenté.
-                    </T>
-                    <T v="small" muted>
-                      Même calcul qu’aujourd’hui : distance estimée × 1,3, puis la grille de démonstration déjà dans l’application. Aucune autre grille n’est chargée.
+                      Plafond {chosen.c.name} pour cette simulation. Même détail que le reçu. Il est horodaté à la confirmation et ne sera pas augmenté.
                     </T>
                   </Card>
-                  <Button title={`Confirmer · ${chosen.c.name} · ${fmtMoney(announcedMaximum(chosen.e), 'CHF', 0)}`} icon="checkmark-circle" onPress={book} full />
+                  <Button title={`Confirmer · ${chosen.c.name} · ${fmtMoney(announcedMaximum(chosen.e), 'CHF')}`} icon="checkmark-circle" onPress={book} full />
                 </>
               ) : !pickup || !dropoff ? (
                 <EmptyState icon="navigate-circle" title="Choisissez départ et destination" text="Aéroport, gare, hôtels, organisations internationales : sélectionnez un lieu ou utilisez votre position." />

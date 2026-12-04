@@ -6,7 +6,7 @@ import { useTheme } from '@/kit/theme';
 import { fmtDateTime, fmtMoney, fmtNumber, fmtTime } from '@/kit/format';
 import { exportText } from '@/kit/files';
 import { RouteMap } from '@/components/RouteMap';
-import { CATEGORIES } from '@/lib/pricing';
+import { CATEGORIES, fareBlockText, fareBreakdown } from '@/lib/pricing';
 import { companyReady, ENV, vatReady } from '@/config';
 import { PickupCard } from '@/components/PickupCard';
 import { chargedOf, maximumOf, PAYMENT_LABEL, STATUS_LABEL, store, updateRide } from '@/state';
@@ -33,14 +33,10 @@ export default function RideDetail() {
       </Screen>
     );
   const cat = CATEGORIES.find((c) => c.id === ride.category)!;
-  const parts = [
-    ['Prise en charge', cat.base],
-    [`Distance (${fmtNumber(ride.km, 1)} km)`, ride.km * cat.perKm],
-    [`Temps (${ride.minutes} min)`, ride.minutes * cat.perMin],
-  ] as const;
-
   const maximum = maximumOf(ride);
   const charged = chargedOf(ride);
+  const fare = fareBreakdown(cat, ride.km, ride.minutes, maximum);
+  const fareLines = fareBlockText(cat, ride.km, ride.minutes, maximum, ride.currency);
   const receiptText = () =>
     [
       'ONYX TRANSIT — REÇU',
@@ -56,8 +52,7 @@ export default function RideDetail() {
       `Plaque : ${ride.plateLabel?.trim() || 'non renseignée'}`,
       ride.arrivalRef ? `Référence de prise en charge : ${ride.arrivalRef}` : '',
       `Catégorie : ${cat.name} · ${fmtNumber(ride.km, 1)} km · ${ride.minutes} min`,
-      ...parts.map(([l, v]) => `  ${l} : ${fmtMoney(v, ride.currency)}`),
-      `Prix maximum annoncé : ${fmtMoney(maximum, ride.currency)}`,
+      ...fareLines,
       `Prix maximum horodaté : ${fmtDateTime(ride.quotedAt ?? ride.createdAt)}`,
       `Prix facturé : ${charged != null ? fmtMoney(charged, ride.currency) : 'non facturé'}`,
       `Paiement : ${PAYMENT_LABEL[ride.payment]} — ${ride.paymentStatus === 'simulated_paid' ? 'Simulation, aucun débit' : 'non encaissé (paiement non configuré)'}`,
@@ -78,32 +73,24 @@ export default function RideDetail() {
       </Row>
       {ride.simulated ? <Banner kind="demo" text="Course simulée (démonstration) — aucun chauffeur ni paiement réel." /> : null}
       <RouteMap pickup={ride.pickup} dropoff={ride.dropoff} pickupName={ride.pickup.label} dropoffName={ride.dropoff.label} label={fmtDateTime(ride.createdAt)} />
-      <PickupCard stop={ride.pickup} value={ride.arrivalRef ?? ''} />
+      <PickupCard stop={ride.pickup} value={ride.arrivalRef ?? ''} storedScheduled={ride.scheduledArrival} storedDelay={ride.delayMin} />
 
       <Card>
         <T v="h3">Reçu</T>
         <T v="small" muted>
           {ride.pickup.label} → {ride.dropoff.label}
         </T>
-        {parts.map(([l, v]) => (
-          <Row key={l} style={{ justifyContent: 'space-between' }}>
-            <T muted>{l}</T>
-            <T>{fmtMoney(v, ride.currency)}</T>
+        {fare.lines.map((line) => (
+          <Row key={line.label} style={{ justifyContent: 'space-between' }}>
+            <T muted>{line.label}</T>
+            <T tabular>{fmtMoney(line.amount, ride.currency)}</T>
           </Row>
         ))}
-        <Row style={{ justifyContent: 'space-between' }}>
-          <T v="small" muted>
-            Minimum {cat.name}
-          </T>
-          <T v="small" muted>
-            {fmtMoney(cat.min, ride.currency)}
-          </T>
-        </Row>
         <Divider />
         <Row style={{ justifyContent: 'space-between' }}>
-          <T v="h3">Prix maximum</T>
+          <T v="h3">Prix maximum annoncé</T>
           <T v="h2" tabular color={t.primary}>
-            {fmtMoney(maximum, ride.currency)}
+            {fmtMoney(fare.total, ride.currency)}
           </T>
         </Row>
         <T v="small" muted>
